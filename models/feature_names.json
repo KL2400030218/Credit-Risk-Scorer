@@ -1,0 +1,19 @@
+[
+    "numeric__loan_amnt",
+    "numeric__int_rate",
+    "numeric__installment",
+    "numeric__annual_inc",
+    "numeric__dti",
+    "numeric__delinq_2yrs",
+    "numeric__fico_range_low",
+    "numeric__inq_last_6mths",
+    "numeric__open_acc",
+    "numeric__pub_rec",
+    "numeric__revol_bal",
+    "numeric__revol_util",
+    "numeric__total_acc",
+    "numeric__emp_length_num",
+    "categorical__home_ownership_enc_0",
+    "categorical__home_ownership_enc_1",
+    "categorical__home_ownership_enc_2"
+]

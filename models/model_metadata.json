@@ -1,0 +1,12 @@
+{
+    "best_model": "XGBoost",
+    "validation_roc_auc": 0.7138317881217437,
+    "validation_pr_auc": 0.4089944849856045,
+    "test_roc_auc": 0.7029092603662296,
+    "test_pr_auc": 0.3611607969207905,
+    "training_records": 91216,
+    "validation_records": 82133,
+    "testing_records": 26651,
+    "test_start_date": "2017-04-01 00:00:00",
+    "test_end_date": "2018-12-01 00:00:00"
+}

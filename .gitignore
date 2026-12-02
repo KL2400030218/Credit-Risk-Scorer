@@ -1,0 +1,41 @@
+
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Python cache and compiled files
+__pycache__/
+*.pyc
+*.pyo
+
+# Datasets
+/data/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Backup files
+/train_model_backup.py
+CreditSense_Backup_Original/
+
+# IDE and editor files
+.idea/
+.vscode/
+
+# Testing and development cache
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
