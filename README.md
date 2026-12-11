@@ -2,6 +2,17 @@
 
 CreditSense is a machine learning-based credit risk assessment application that estimates loan default risk using historical US Lending Club accepted-loan data. It compares multiple supervised learning models and provides interpretable predictions through SHAP-based feature explanations.
 
+## Live Demo
+
+**[Launch CreditSense](https://creditsense-i7x0.onrender.com)**
+
+Hosted on Render using Flask and Gunicorn.
+
+The free hosting instance may take longer to respond after periods of inactivity.
+
+Use fictional applicant details for testing.
+This application is an educational prototype.
+
 ## Key Features
 
 - Loan default risk estimation using XGBoost.
