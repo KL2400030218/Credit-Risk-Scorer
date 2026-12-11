@@ -1,5 +1,6 @@
 
 from flask import Flask, request, jsonify, render_template
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import pickle
@@ -9,14 +10,20 @@ import shap
 
 app = Flask(__name__)
 
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
 # --------------------------------------------------
 # FILE PATHS
 # --------------------------------------------------
 
-MODEL_PATH = "models/credit_model.pkl"
-EXPLAINER_PATH = "models/shap_explainer.pkl"
-METADATA_PATH = "models/model_metadata.json"
-FEATURE_NAMES_PATH = "models/feature_names.json"
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_DIR = BASE_DIR / "models"
+
+MODEL_PATH = MODEL_DIR / "credit_model.pkl"
+EXPLAINER_PATH = MODEL_DIR / "shap_explainer.pkl"
+METADATA_PATH = MODEL_DIR / "model_metadata.json"
+FEATURE_NAMES_PATH = MODEL_DIR / "feature_names.json"
+
 
 # --------------------------------------------------
 # FEATURE CONFIGURATION
@@ -39,6 +46,17 @@ FEATURE_NAMES = [
     "emp_length_num",
     "home_ownership_enc"
 ]
+
+INTEGER_FEATURES = {
+    "delinq_2yrs",
+    "fico_range_low",
+    "inq_last_6mths",
+    "open_acc",
+    "pub_rec",
+    "total_acc",
+    "emp_length_num",
+    "home_ownership_enc"
+}
 
 model = None
 explainer = None
@@ -65,28 +83,34 @@ def load_artifacts():
     ]
 
     for path in required_files:
-        if not os.path.exists(path):
+        if not path.is_file():
             raise FileNotFoundError(
                 f"Required model artifact missing: {path}"
             )
 
     print("Loading trained CreditSense model...")
 
+    # Load only trusted project artifacts.
     with open(MODEL_PATH, "rb") as f:
         model = pickle.load(f)
 
     with open(EXPLAINER_PATH, "rb") as f:
         explainer = pickle.load(f)
 
-    with open(METADATA_PATH, "r") as f:
+    with open(METADATA_PATH, "r", encoding="utf-8") as f:
         metadata = json.load(f)
 
-    with open(FEATURE_NAMES_PATH, "r") as f:
+    with open(FEATURE_NAMES_PATH, "r", encoding="utf-8") as f:
         transformed_feature_names = json.load(f)
 
     decision_threshold = float(
         metadata.get("decision_threshold", 0.15)
     )
+
+    if not 0 < decision_threshold < 0.35:
+        raise ValueError(
+            "Decision threshold is incompatible with risk categories."
+        )
 
     print("Model:", metadata.get("best_model"))
     print("Decision threshold:", decision_threshold)
@@ -94,36 +118,41 @@ def load_artifacts():
 
 
 # --------------------------------------------------
-# PREPARE APPLICANT INPUT
+# PREPARE AND VALIDATE APPLICANT INPUT
 # --------------------------------------------------
 
 def prepare_input(data):
 
-    values = {
-        "loan_amnt": data.get("loan_amnt", 10000),
-        "int_rate": data.get("int_rate", 12.0),
-        "installment": data.get("installment", 300),
-        "annual_inc": data.get("annual_inc", 60000),
-        "dti": data.get("dti", 15.0),
-        "delinq_2yrs": data.get("delinq_2yrs", 0),
-        "fico_range_low": data.get("fico_range_low", 680),
-        "inq_last_6mths": data.get("inq_last_6mths", 1),
-        "open_acc": data.get("open_acc", 8),
-        "pub_rec": data.get("pub_rec", 0),
-        "revol_bal": data.get("revol_bal", 5000),
-        "revol_util": data.get("revol_util", 30.0),
-        "total_acc": data.get("total_acc", 15),
-        "emp_length_num": data.get("emp_length_num", 3),
-        "home_ownership_enc": data.get("home_ownership_enc", 1)
-    }
+    missing_features = [
+        feature for feature in FEATURE_NAMES
+        if feature not in data
+        or data[feature] is None
+        or (
+            isinstance(data[feature], str)
+            and not data[feature].strip()
+        )
+    ]
+
+    if missing_features:
+        raise ValueError(
+            "Missing required fields: "
+            + ", ".join(missing_features)
+        )
 
     numeric_values = {}
 
     for feature in FEATURE_NAMES:
 
+        raw_value = data[feature]
+
+        if isinstance(raw_value, bool):
+            raise ValueError(
+                f"Invalid numeric input for {feature}"
+            )
+
         try:
-            value = float(values[feature])
-        except (TypeError, ValueError):
+            value = float(raw_value)
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(
                 f"Invalid numeric input for {feature}"
             )
@@ -133,7 +162,45 @@ def prepare_input(data):
                 f"Non-finite input for {feature}"
             )
 
+        if value < 0:
+            raise ValueError(
+                f"{feature} cannot be negative"
+            )
+
+        if feature in INTEGER_FEATURES:
+            if not value.is_integer():
+                raise ValueError(
+                    f"{feature} must be a whole number"
+                )
+
         numeric_values[feature] = value
+
+    # Validate important financial inputs.
+
+    for feature in [
+        "loan_amnt",
+        "installment",
+        "annual_inc"
+    ]:
+        if numeric_values[feature] <= 0:
+            raise ValueError(
+                f"{feature} must be greater than zero"
+            )
+
+    if not 0 <= numeric_values["int_rate"] <= 100:
+        raise ValueError(
+            "Interest rate must be between 0 and 100"
+        )
+
+    if not 300 <= numeric_values["fico_range_low"] <= 850:
+        raise ValueError(
+            "FICO score must be between 300 and 850"
+        )
+
+    if not 0 <= numeric_values["emp_length_num"] <= 10:
+        raise ValueError(
+            "Employment length must be between 0 and 10"
+        )
 
     if numeric_values["home_ownership_enc"] not in [0, 1, 2]:
         raise ValueError(
@@ -182,6 +249,11 @@ def generate_shap_explanations(input_df):
             "SHAP feature count does not match saved feature names"
         )
 
+    if not np.all(np.isfinite(shap_array)):
+        raise ValueError(
+            "SHAP output contains non-finite values"
+        )
+
     explanations = []
 
     for name, value in zip(
@@ -213,7 +285,7 @@ def generate_shap_explanations(input_df):
 
 def risk_label(probability):
 
-    if probability < 0.15:
+    if probability < decision_threshold:
         return "LOW"
 
     elif probability < 0.35:
@@ -242,13 +314,31 @@ def index():
 @app.route("/health", methods=["GET"])
 def health():
 
+    ready = (
+        model is not None
+        and explainer is not None
+        and bool(transformed_feature_names)
+    )
+
     return jsonify({
-        "status": "healthy" if model is not None else "unavailable",
-        "mode": "live" if model is not None else "unavailable",
+        "status": "healthy" if ready else "unavailable",
+        "mode": "live" if ready else "unavailable",
         "model_loaded": model is not None,
         "explainer_loaded": explainer is not None,
         "decision_threshold": decision_threshold
-    })
+    }), 200 if ready else 503
+
+
+# --------------------------------------------------
+# REQUEST SIZE ERROR
+# --------------------------------------------------
+
+@app.errorhandler(413)
+def request_too_large(error):
+
+    return jsonify({
+        "error": "Request payload is too large."
+    }), 413
 
 
 # --------------------------------------------------
@@ -258,28 +348,46 @@ def health():
 @app.route("/predict", methods=["POST"])
 def predict():
 
+    if model is None:
+        return jsonify({
+            "error": "Trained ML model is not available."
+        }), 503
+
+    if not request.is_json:
+        return jsonify({
+            "error": "Content-Type must be application/json."
+        }), 415
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Please provide a valid JSON object."
+        }), 400
+
+    # Validate applicant inputs separately.
+
     try:
-
-        if model is None:
-            return jsonify({
-                "error": "Trained ML model is not available."
-            }), 503
-
-        data = request.get_json(silent=True)
-
-        if not isinstance(data, dict):
-            return jsonify({
-                "error": "Please provide valid JSON input."
-            }), 400
-
         input_df = prepare_input(data)
 
-        # Actual trained model prediction
+    except ValueError as error:
+        return jsonify({
+            "error": str(error)
+        }), 400
+
+    # Generate the actual model prediction.
+
+    try:
+
         probability = float(
             model.predict_proba(input_df)[0][1]
         )
 
-        # Apply selected decision threshold
+        if not np.isfinite(probability) or not 0 <= probability <= 1:
+            raise ValueError(
+                "Model returned an invalid probability"
+            )
+
         prediction = (
             "DEFAULT"
             if probability >= decision_threshold
@@ -288,7 +396,6 @@ def predict():
 
         risk_level = risk_label(probability)
 
-        # Generate actual SHAP explanations
         shap_values = []
         explanation_available = False
 
@@ -299,9 +406,9 @@ def predict():
                     input_df
                 )
 
-                explanation_available = True
+                explanation_available = bool(shap_values)
 
-            except Exception as shap_error:
+            except Exception:
                 app.logger.exception(
                     "SHAP explanation generation failed"
                 )
@@ -330,17 +437,9 @@ def predict():
 
         })
 
-    except ValueError as error:
+    except Exception:
 
-        return jsonify({
-            "error": str(error)
-        }), 400
-
-    except Exception as error:
-
-        app.logger.exception(
-            "Prediction failed"
-        )
+        app.logger.exception("Prediction failed")
 
         return jsonify({
             "error": "Prediction failed. Check the server logs."
@@ -348,15 +447,20 @@ def predict():
 
 
 # --------------------------------------------------
-# APPLICATION STARTUP
+# INITIALIZE MODEL FOR FLASK AND GUNICORN
+# --------------------------------------------------
+
+load_artifacts()
+
+
+# --------------------------------------------------
+# LOCAL APPLICATION STARTUP
 # --------------------------------------------------
 
 if __name__ == "__main__":
 
-    load_artifacts()
-
     app.run(
         host="127.0.0.1",
-        port=5000,
+        port=int(os.environ.get("PORT", 5000)),
         debug=False
     )

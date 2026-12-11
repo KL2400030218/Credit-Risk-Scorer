@@ -1,210 +1,274 @@
-# CreditSense — ML Loan Default Risk Analyzer
+# CreditSense — Explainable Credit Risk Scorer
 
-CreditSense is a machine learning-based loan default risk analyzer that estimates the probability of a borrower defaulting on a loan using historical Lending Club data. The project compares multiple machine learning models and uses XGBoost as the selected model for risk prediction.
+CreditSense is a machine learning-based credit risk assessment application that estimates loan default risk using historical US Lending Club accepted-loan data. It compares multiple supervised learning models and provides interpretable predictions through SHAP-based feature explanations.
 
-It also incorporates SHAP-based explainability to help understand the factors influencing a borrower's predicted risk.
+## Key Features
 
-## Features
-
-- Predicts the probability of loan default using borrower financial information.
-- Trains and compares three machine learning models:
-  - Logistic Regression
-  - Random Forest
-  - XGBoost
-- Handles class imbalance using class-weighting strategies instead of SMOTE.
-- Uses a chronological train-validation-test split to reduce data leakage.
-- Uses SHAP explainability to interpret feature contributions.
-- Evaluates models using ROC-AUC and PR-AUC.
-- Applies a probability threshold of 0.15 for classification.
-- Provides a Flask REST API with a `/predict` endpoint.
-- Includes a web interface for interacting with the loan risk prediction system.
+- Loan default risk estimation using XGBoost.
+- Comparison of Logistic Regression, Random Forest and XGBoost.
+- Chronological train-validation-test splitting.
+- Class weighting for Logistic Regression and Random Forest.
+- Validation-based classification threshold of 0.15.
+- SHAP-based individual prediction explanations.
+- Flask REST API with input validation and health monitoring endpoint.
+- Interactive web interface with risk classification.
+- Gunicorn-compatible application initialization.
+- Reproducible Python environment with pinned direct dependencies.
 
 ## Dataset
 
-The project uses a Lending Club loan dataset containing approximately 200,000 records and 18 columns.
+The project uses the historical Lending Club accepted-loan dataset.
 
-| Dataset Detail | Value |
-|---|---|
-| Total records | 200,000 |
-| Non-default cases | 160,044 (80.02%) |
-| Default cases | 39,956 (19.98%) |
-| Data period | April 2008 – September 2018 |
+| Dataset characteristic | Value |
+|---|---:|
+| Original dataset | Approximately 2.26 million records |
+| Original columns | 151 |
+| Prepared sample | 200,000 records |
+| Input features | 15 |
+| Non-default records | 160,044 |
+| Default records | 39,956 |
+| Default proportion | 19.98% |
 
-The dataset contains borrower-related financial attributes such as loan amount, interest rate, annual income, debt-to-income ratio, credit score, and credit history.
+Original dataset filename: `accepted_2007_to_2018Q4.csv.gz`
 
-The raw and processed datasets are not included in this repository due to their size and data redistribution considerations. Dataset preparation and training scripts are provided to support reproducibility.
+### Target Classification
 
-## Model Training and Evaluation
+- Fully Paid: Non-default (0)
+- Charged Off: Default (1)
+- Default: Default (1)
+- Unresolved loan outcomes are excluded.
 
-Three models were trained and compared:
+SMOTE and synthetic oversampling are not used in the implemented training pipeline.
 
-| Model | Validation ROC-AUC | Validation PR-AUC |
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[Lending Club Dataset] --> B[Data Preparation]
+    B --> C[Chronological Data Split]
+    C --> D[Preprocessing and Model Training]
+    D --> E[Model Comparison]
+    E --> F[Selected XGBoost Pipeline]
+    F --> G[Saved Model Artifacts]
+    G --> H[Flask REST API]
+    I[Applicant Input] --> H
+    H --> J[Risk Prediction]
+    H --> K[SHAP Explanation]
+    J --> L[Web Dashboard]
+    K --> L
+```
+
+## Model Performance
+
+### Validation Results
+
+| Model | ROC-AUC | PR-AUC |
 |---|---:|---:|
 | Logistic Regression | 0.7092 | 0.3999 |
 | Random Forest | 0.7099 | 0.4032 |
 | XGBoost | 0.7138 | 0.4090 |
 
-XGBoost was selected as the final model based on its validation performance.
+XGBoost was selected based on validation ROC-AUC.
 
-### Final Model Test Results
+### Held-Out Test Results
 
-| Metric | XGBoost Test Score |
+| Metric | Value |
 |---|---:|
 | ROC-AUC | 0.7029 |
 | PR-AUC | 0.3612 |
+| Training records | 91,216 |
+| Validation records | 82,133 |
+| Test records | 26,651 |
 
-The project addresses class imbalance through class-weighting strategies. SMOTE is not used in the implemented training pipeline.
+These are recorded historical evaluation results. The model has moderate predictive performance and is not independently validated for real lending decisions.
 
-## Explainability
+## Decision Threshold
 
-CreditSense uses SHAP (SHapley Additive exPlanations) to interpret model predictions.
+A classification threshold of 0.15 was selected through validation-based threshold analysis.
 
-SHAP helps identify which borrower attributes contribute to increasing or decreasing the predicted default risk. This improves model interpretability and helps users understand the factors behind a prediction.
+- Model probability below 0.15: NON-DEFAULT
+- Model probability at or above 0.15: DEFAULT
 
-## Project Structure
-
-```text
-Project-Credit-Risk-Scorer/
-├── app.py                 # Flask server and prediction API
-├── train_model.py         # Model training and evaluation
-├── requirements.txt       # Python dependencies
-├── Procfile               # Render deployment configuration
-├── models/                # Saved model artifacts
-├── data/                  # Lending Club dataset
-└── templates/
-    └── index.html         # Web interface
-```
-
-## Running Locally
-
-### 1. Create a virtual environment
-
-```bash
-py -m venv venv
-```
-
-### 2. Activate the virtual environment
-
-Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-Mac/Linux:
-
-```bash
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Train the models
-
-Download the Lending Club dataset, place it inside the `data/` folder, and run:
-
-```bash
-py train_model.py
-```
-
-### 5. Start the Flask application
-
-```bash
-py app.py
-```
-
-### 6. Open the application
-
-```text
-http://127.0.0.1:5000
-```
-
-## API Usage
-
-CreditSense provides a Flask REST API for loan default risk prediction.
-
-### Endpoint
-
-```text
-POST /predict
-```
-
-### Example Request
-
-```bash
-curl -X POST http://127.0.0.1:5000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "loan_amnt": 15000,
-    "int_rate": 13.5,
-    "fico_range_low": 700,
-    "annual_inc": 65000,
-    "dti": 16.0,
-    "delinq_2yrs": 0,
-    "installment": 340,
-    "inq_last_6mths": 1,
-    "open_acc": 9,
-    "pub_rec": 0,
-    "revol_bal": 8000,
-    "revol_util": 35,
-    "total_acc": 18,
-    "emp_length_num": 4,
-    "home_ownership_enc": 1
-  }'
-```
-
-### Example Response
-
-```json
-{
-  "default_probability": 0.142,
-  "risk_level": "LOW",
-  "shap_values": [],
-  "mode": "demo"
-}
-```
-
-*Note: The response above is an illustrative example. Actual prediction values and response fields depend on the running application and model mode.*
-
-## Deployment
-
-The application can be deployed using Render.
-
-1. Push the project repository to GitHub.
-2. Create a new Web Service on Render.
-3. Connect the GitHub repository.
-4. Configure the build command:
-
-```bash
-pip install -r requirements.txt
-```
-
-5. Configure the start command:
-
-```bash
-gunicorn app:app
-```
-
-6. Deploy the application.
+The threshold is an experimental operating choice, not a regulatory credit standard.
 
 ## Technology Stack
 
 | Component | Technology |
 |---|---|
-| Programming Language | Python |
-| Machine Learning Models | Logistic Regression, Random Forest, XGBoost |
+| Programming language | Python 3.12.10 |
+| Machine learning | Scikit-learn, XGBoost |
+| Data processing | Pandas, NumPy |
 | Explainability | SHAP |
-| Class Imbalance Handling | Class Weighting |
 | Backend | Flask |
-| Dataset | Lending Club |
-| API | REST API |
 | Frontend | HTML, CSS, JavaScript |
-| Deployment | Render |
+| WSGI server | Gunicorn |
+| Version control | Git, GitHub |
+| Deployment target | Render |
 
-## Project Objective
+## Project Structure
 
-The objective of CreditSense is to develop an explainable machine learning system that estimates loan default risk from borrower financial data. By comparing multiple models and incorporating SHAP-based explanations, the project aims to support more interpretable and data-driven credit risk assessment.
+```text
+Credit-Risk-Scorer/
+├── app.py
+├── prepare_dataset.py
+├── inspect_dataset.py
+├── train_model.py
+├── threshold_analysis.py
+├── evaluate_final_threshold.py
+├── verify_sample.py
+├── models/
+│   ├── credit_model.pkl
+│   ├── logistic_regression.pkl
+│   ├── random_forest.pkl
+│   ├── xgboost.pkl
+│   ├── shap_explainer.pkl
+│   ├── feature_names.json
+│   ├── model_metadata.json
+│   └── model_comparison.csv
+├── templates/
+│   └── index.html
+├── requirements.txt
+├── .python-version
+├── .gitignore
+├── Procfile
+└── README.md
+```
+
+## Running Locally
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/KL2400030218/Credit-Risk-Scorer.git
+cd Credit-Risk-Scorer
+```
+
+### 2. Create a virtual environment
+
+```bash
+python -m venv .venv
+```
+
+Activate on Windows Command Prompt:
+
+```cmd
+.venv\Scripts\activate
+```
+
+Activate on Linux or macOS:
+
+```bash
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### 4. Start the application
+
+```bash
+python app.py
+```
+
+Open `http://127.0.0.1:5000` in your browser.
+
+Pretrained model artifacts are included in the repository. The original dataset and model retraining are not required for inference.
+
+## API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | Web interface |
+| GET | `/health` | Model artifact availability |
+| POST | `/predict` | Credit risk prediction |
+
+### Example Prediction Request
+
+```json
+{
+  "loan_amnt": 10000,
+  "int_rate": 8.5,
+  "installment": 316,
+  "annual_inc": 100000,
+  "dti": 10,
+  "delinq_2yrs": 0,
+  "fico_range_low": 780,
+  "inq_last_6mths": 0,
+  "open_acc": 8,
+  "pub_rec": 0,
+  "revol_bal": 3000,
+  "revol_util": 15,
+  "total_acc": 20,
+  "emp_length_num": 10,
+  "home_ownership_enc": 2
+}
+```
+
+### Example Prediction Result
+
+Selected fields from a locally verified prediction:
+
+```json
+{
+  "default_probability": 0.0484,
+  "default_percentage": 4.84,
+  "prediction": "NON-DEFAULT",
+  "risk_level": "LOW",
+  "decision_threshold": 0.15,
+  "explanation_available": true,
+  "mode": "live"
+}
+```
+
+The complete response also includes SHAP feature contributions.
+
+## Deployment
+
+The application is configured for deployment using Gunicorn on a Linux-based hosting environment.
+
+Build command:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start command:
+
+```bash
+gunicorn --workers 1 --bind 0.0.0.0:$PORT app:app
+```
+
+Health check endpoint: `/health`
+
+Deployment target: Render.
+
+## Model Limitations
+
+- The model is trained on historical US accepted-loan data.
+- All monetary inputs must be in USD.
+- Accepted-loan data may introduce selection bias.
+- The model has not been independently calibrated.
+- Predictions have not been validated for Indian borrowers.
+- SHAP contributions explain model behaviour and do not establish causation.
+- Interest rate and installment features may depend on prior lending decisions.
+- This application is an educational prototype and must not be used for actual lending decisions.
+- Use fictional applicant details when testing the public demo.
+
+## Future Enhancements
+
+- Data leakage and outcome maturity analysis.
+- Probability calibration.
+- Cost-sensitive threshold optimization.
+- Enhanced automated testing.
+- MLflow experiment tracking and model versioning.
+- Data drift monitoring.
+- Docker and CI/CD integration.
+
+## Author
+
+Chunduru Ektha Nymisha
+
+GitHub: [KL2400030218](https://github.com/KL2400030218)

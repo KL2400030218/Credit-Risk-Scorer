@@ -354,16 +354,21 @@
   <header>
     <div class="logo-area">
       <h1>Credit<span>Sense</span></h1>
-      <p>ML-powered loan default risk &middot; SHAP explainability &middot; Lending Club dataset</p>
+      <p>ML-powered credit risk assessment &middot; SHAP explainability &middot; US Lending Club accepted-loan dataset</p>
     </div>
     <div class="badge-stack">
       <span class="badge green">XGBoost</span>
       <span class="badge">Random Forest</span>
       <span class="badge">SHAP</span>
       <span class="badge">Flask API</span>
-      <span class="badge">SMOTE</span>
+      <span class="badge">Class Weighting (LR/RF)</span>
     </div>
   </header>
+  <div style="padding:12px 16px; margin-top:20px; border:1px solid var(--border); border-radius:8px; color:var(--text); font-size:0.75rem; line-height:1.6;">
+    <strong>Educational prototype:</strong> Trained on historical US Lending Club accepted-loan data.
+    Monetary inputs must be in USD. Model estimates are not independently calibrated or validated for Indian borrowers.
+    Do not use this tool for actual lending decisions. Use fictional applicant details only.
+  </div>
 
   <div class="main-grid">
 
@@ -373,7 +378,7 @@
       <div class="form-grid">
 
         <div class="field">
-          <label>Loan Amount ($)</label>
+          <label>Loan Amount (USD)</label>
           <input type="number" id="loan_amnt" placeholder="e.g. 15000" min="500" max="40000">
         </div>
 
@@ -383,12 +388,12 @@
         </div>
 
         <div class="field">
-          <label>Monthly Installment ($)</label>
+          <label>Monthly Installment (USD)</label>
           <input type="number" id="installment" placeholder="e.g. 340">
         </div>
 
         <div class="field">
-          <label>Annual Income ($)</label>
+          <label>Annual Income (USD)</label>
           <input type="number" id="annual_inc" placeholder="e.g. 65000">
         </div>
 
@@ -403,7 +408,7 @@
         </div>
 
         <div class="field">
-          <label>FICO Score</label>
+          <label>FICO Score (US)</label>
           <input type="number" id="fico_range_low" placeholder="e.g. 700" min="580" max="850">
         </div>
 
@@ -423,7 +428,7 @@
         </div>
 
         <div class="field">
-          <label>Revolving Balance ($)</label>
+          <label>Revolving Balance (USD)</label>
           <input type="number" id="revol_bal" placeholder="e.g. 8000">
         </div>
 
@@ -491,6 +496,7 @@
           <div class="score-meta">
             <h2 id="risk-label-text">—</h2>
             <p id="risk-desc">—</p>
+            <p id="prediction-detail"></p>
           </div>
         </div>
 
@@ -510,33 +516,32 @@
   <!-- INFO CARDS -->
   <div class="info-row">
     <div class="info-card">
-      <div class="ic-title">XGBoost + Random Forest</div>
-      <p>Gradient-boosted trees trained on 300k+ real loans. Three models
-         (Logistic Regression, Random Forest, XGBoost) are trained and compared
-         — XGBoost is selected for production based on ROC-AUC performance.</p>
+      <div class="ic-title">ML Model Comparison</div>
+      <p>Developed using a sample of 200,000 historical US Lending Club accepted-loan records.
+         Logistic Regression, Random Forest and XGBoost were compared using ROC-AUC and PR-AUC.
+         XGBoost was selected based on validation ROC-AUC.</p>
     </div>
     <div class="info-card">
       <div class="ic-title">SHAP Explainability</div>
-      <p>SHapley Additive exPlanations show exactly which features pushed the
-         risk score up or down. Essential for responsible, auditable AI in
-         lending — required under ECOA for credit decisions.</p>
+      <p>SHapley Additive exPlanations estimate feature contributions to the model output.
+         Positive values push the output toward the default class; negative values push it away.
+         Contributions are on the explainer's output scale, not probability percentage points, and do not establish causation.</p>
     </div>
     <div class="info-card">
-      <div class="ic-title">SMOTE Balancing</div>
-      <p>Only ~15% of loans default — a severe class imbalance. SMOTE
-         synthesizes realistic minority-class samples so the model learns
-         defaulter patterns instead of just predicting everyone pays.</p>
+      <div class="ic-title">Class Imbalance Handling</div>
+      <p>Approximately 19.98% of the prepared records belong to the default class.
+         Logistic Regression and Random Forest use class weighting without generating synthetic samples.
+         The selected XGBoost model uses a validation-selected classification threshold of 0.15.</p>
     </div>
   </div>
-
 </div>
 
 <script>
   const riskDesc = {
-    LOW:         "Low probability of default. Standard lending terms applicable.",
-    MODERATE:    "Moderate risk. Consider higher rate or partial collateral.",
-    HIGH:        "Elevated default probability. Manual underwriting recommended.",
-    "VERY HIGH": "Very high default risk. Loan approval not advised without strong collateral."
+    LOW: "The model estimates a relatively low risk of default.",
+    MODERATE: "The model estimates a moderate risk of default.",
+    HIGH: "The model estimates an elevated risk of default.",
+    "VERY HIGH": "The model estimates a very high risk of default."
   };
 
   const riskColors = {
@@ -548,6 +553,13 @@
 
   async function runPrediction() {
     const btn = document.getElementById("predict-btn");
+    for (const field of document.querySelectorAll(".form-grid input, .form-grid select")) {
+      if (field.value.trim() === "") {
+        alert("Please complete every applicant field.");
+        field.focus();
+        return;
+      }
+    }
     btn.disabled = true;
     btn.textContent = "Analyzing…";
 
@@ -572,7 +584,7 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      if (!res.ok || data.error) throw new Error(data.error || "Prediction request failed.");
       renderResult(data);
     } catch (e) {
       alert("Error: " + e.message);
@@ -600,21 +612,27 @@
       circle.style.strokeDashoffset = offset;
     }, 50);
 
-    document.getElementById("ring-pct").textContent = Math.round(prob * 100) + "%";
+    document.getElementById("ring-pct").textContent = (prob * 100).toFixed(2) + "%";
 
     const labelEl = document.getElementById("risk-label-text");
     labelEl.textContent = risk + " RISK";
     labelEl.style.color = color;
 
     document.getElementById("risk-desc").textContent = riskDesc[risk] || "";
+    document.getElementById("prediction-detail").textContent =
+      `Model class: ${data.prediction} | Threshold: ${(data.decision_threshold * 100).toFixed(0)}%`;
 
     // SHAP bars
     const shapList = document.getElementById("shap-list");
     shapList.innerHTML = "";
-    const maxAbs = Math.max(...data.shap_values.map(s => Math.abs(s.value)));
+    const values = Array.isArray(data.shap_values) ? data.shap_values : [];
+    if (!data.explanation_available || values.length === 0) {
+      shapList.textContent = "Feature explanations are currently unavailable.";
+    }
+    const maxAbs = Math.max(0, ...values.map(s => Math.abs(s.value)));
 
-    data.shap_values.forEach(s => {
-      const pct   = Math.round((Math.abs(s.value) / maxAbs) * 100);
+    values.forEach(s => {
+      const pct   = maxAbs > 0 ? Math.round((Math.abs(s.value) / maxAbs) * 100) : 0;
       const isPos = s.value > 0;
       const row   = document.createElement("div");
       row.className = "shap-row";

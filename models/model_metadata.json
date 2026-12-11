@@ -1,5 +1,6 @@
 {
     "best_model": "XGBoost",
+    "decision_threshold": 0.15,
     "validation_roc_auc": 0.7138317881217437,
     "validation_pr_auc": 0.4089944849856045,
     "test_roc_auc": 0.7029092603662296,
